@@ -58,3 +58,4 @@ jobs:
           python -m pip install -r tools/requirements-oracle.txt
           python tools/generate_differential.py --check
           python tools/generate_inst_vectors.py --check
+          python tools/generate_float_vectors.py --check

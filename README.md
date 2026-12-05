@@ -2,7 +2,7 @@
 
 MoonEDN 是一个用 MoonBit 实现的 EDN 值读写与结构工具库，用于配置文件、Clojure/Datomic 系统之间的数据交换，以及编辑器和开发工具中的格式化、查询与修改。
 
-模块：`jqlssg/moonedn@0.1.2`。核心不依赖第三方包，不访问文件、网络或环境变量。格式依据是 [edn-format/edn](https://github.com/edn-format/edn)，实际兼容边界见下文；它不执行 Clojure 代码。
+模块：`jqlssg/moonedn@0.1.3`。核心不依赖第三方包，不访问文件、网络或环境变量。格式依据是 [edn-format/edn](https://github.com/edn-format/edn)，实际兼容边界见下文；它不执行 Clojure 代码。
 
 ## 用户与完整工作流
 
@@ -14,13 +14,13 @@ MoonEDN 是一个用 MoonBit 实现的 EDN 值读写与结构工具库，用于�
 
 ## 安装与环境
 
-要求 `moonc >= 0.10.16`。本版固定验证工具链为 `moonc v0.10.22+124d61d05`、`moon 0.1.20261119`。四种目标为 `wasm-gc`、`wasm`、`js` 和 `native`；JS 运行需要 Node.js，native 需要 C 编译器。默认目标是 wasm-gc。CI 在 Linux 上分别检查、构建、测试和运行四个示例。
+要求 `moonc >= 0.10.16`。本版固定验证工具链为 `moonc v0.10.22+124d61d05`、`moon 0.1.30261119`。四种目标为 `wasm-gc`、`wasm`、`js` 和 `native`；JS 运行需要 Node.js，native 需要 C 编译器。默认目标是 wasm-gc。CI 在 Linux 上分别检查、构建、测试和运行四个示例。
 
 在已有 MoonBit 工程的 `moon.mod` 中加入精确依赖：
 
 ```moonbit
 import {
-  "jqlssg/moonedn@0.1.2",
+  "jqlssg/moonedn@0.1.3",
 }
 ```
 
@@ -93,6 +93,7 @@ moon run examples/inst --deny-warn
 
 - `Integer("1")` 是有符号 64 位整数；`BigInteger("1")` 对应 `1N`；`Decimal("1.00")` 对应 `1.00M`。手工构造整数必须是规范化十进制数字，不能放 `+1` 或 `01`。
 - `1`、`1N`、`1.0`、`1M` 属于不同类型/精度，不互作相同键。`1.0M` 与 `1.00M` 数值相等，十进制比较不展开巨大指数。
+- `Float` 使用有限 binary64；读写、pretty 和 tagged JSON 往返保留包括负零在内的浮点位值。`-0.0`、`-0e0` 输出为 `-0.0`，不会变成正零；原始指数写法不保留。`equivalent` 按数值比较，因此正负浮点零相等，不能用它代替位级保真验证。整数 `-0`/`-0N` 规范化为无符号零，精确十进制则保留原字面量。详见 [数值保真边界](docs/numeric-compatibility.md)。
 - list/vector 类型在读写中保留，但按 EDN 序列规则可以等价。map 的键可以是任意值，包括序列和 map。
 - 数组公开可变，不提供持久不可变对象。查询、事务和变换的返回值在数组层级脱离输入；调用期间不要并发修改输入。手工构造的循环值会因深度预算被拒绝。
 
@@ -116,7 +117,7 @@ let transport = @edn.to_tagged_json(value)
 let restored = @edn.from_tagged_json(transport)
 ```
 
-普通 JSON 仅支持 nil、布尔、字符串、有限浮点、安全整数、list/vector 和字符串键 map；list/vector 投影为数组，导入为 vector。所有数字的绝对值限制在 `9007199254740991` 内，JSON DOM 按 binary64 解释。默认拒绝关键词键，只有 `keyword_keys=true` 才投影为无冒号字符串，并检查与已有字符串键碰撞。字符、符号、set、tag、大整数和精确十进制直接报错，不静默转字符串。要完整保真请使用 tagged JSON。
+普通 JSON 仅支持 nil、布尔、字符串、有限浮点、安全整数、list/vector 和字符串键 map；list/vector 投影为数组，导入为 vector。所有数字的绝对值限制在 `9007199254740991` 内，JSON DOM 按 binary64 解释。默认拒绝关键词键，只有 `keyword_keys=true` 才投影为无冒号字符串，并检查与已有字符串键碰撞。字符、符号、set、tag、大整数和精确十进制直接报错，不静默转字符串。本库普通 JSON 导入将负零保留为 `Float`，导出使用 `-0.0` 的显式 JSON 数字表示；其他安全范围内的整值数字导入为 `Integer`，浮点类型与原始写法不保证保留。第三方 JSON 处理器仍可能归一化负零。要完整保真请使用 tagged JSON。
 
 ### 类型化路径和事务
 
@@ -175,7 +176,7 @@ moon build --deny-warn
 moon test --deny-warn
 ```
 
-当前共 32 组测试。测试包含标准合法/畸形输入、Unicode、精度与时区、复杂键/重复元素、reader 失败状态、全部资源预算、JSON 碰撞、脱离输入的事务/变换，以及三个真实工作流。新增 435 个独立时间预期（全部 27 个 IERS 闰秒 × 5 种偏移，以及 Python `datetime` 生成的 300 个普通公历时间），并有 200 个由独立 `edn_format 0.7.5` 得出的比较样本和 2,000 组生成树往返；这不代表已经证明所有 EDN 实现行为相同。
+当前共 38 组测试。新增负零位模式、倒数符号、有符号角度与嵌套结构回归，以及 276 个由独立 Python `struct`/`float` 生成的有限 binary64 位级预期（含双零、次正规数与最大有限值），避免数值等价掩盖符号丢失。测试包含标准合法/畸形输入、Unicode、精度与时区、复杂键/重复元素、reader 失败状态、全部资源预算、JSON 碰撞、脱离输入的事务/变换，以及三个真实工作流。新增 435 个独立时间预期（全部 27 个 IERS 闰秒 × 5 种偏移，以及 Python `datetime` 生成的 300 个普通公历时间），并有 200 个由独立 `edn_format 0.7.5` 得出的比较样本和 2,000 组生成树往返；这不代表已经证明所有 EDN 实现行为相同。
 
 独立参考样本由自有生成器产生，不复制上游测试：
 
@@ -183,6 +184,7 @@ moon test --deny-warn
 python -m pip install -r tools/requirements-oracle.txt
 python tools/generate_differential.py --check
 python tools/generate_inst_vectors.py --check
+python tools/generate_float_vectors.py --check
 ```
 
 生成器需要固定工具链的 `moon` 在 PATH 中；不传 `--check` 会重新生成测试文件。核心测试不需要 Python。CI 用四目标矩阵执行检查、构建、测试和全部示例，并在 wasm-gc job 中重新核对独立样本。

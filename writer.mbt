@@ -53,6 +53,9 @@ fn quoted_output(text : String, out : Output) -> Unit raise EdnError {
 
 ///|
 fn float_text(x : Double) -> String {
+  if is_negative_zero(x) {
+    return "-0.0"
+  }
   let text = x.to_string()
   if text.contains(".") || text.contains("e") || text.contains("E") {
     text

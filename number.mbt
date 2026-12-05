@@ -91,6 +91,14 @@ pub fn parse_number(text : String) -> Value raise EdnError {
 }
 
 ///|
+// Numeric equality and Double::to_string() both erase the zero sign. Inspect
+// IEEE 754 bits only after checking zero, so negative finite numbers are not
+// accidentally classified as negative zero.
+fn is_negative_zero(x : Double) -> Bool {
+  x == 0.0 && x.reinterpret_as_int64() < 0L
+}
+
+///|
 /// Exact decimal magnitude: coefficient * 10^exponent, without expansion.
 pub fn decimal_key(text : String) -> String raise EdnError {
   guard parse_number(text + "M") is Decimal(_) else {

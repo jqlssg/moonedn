@@ -14,7 +14,13 @@ fn plain_encode(
       guard x >= -9007199254740991.0 && x <= 9007199254740991.0 else {
         raise Invalid("float outside interoperable JSON range")
       }
-      Json::number(x)
+      // Keep a valid JSON spelling as well as the DOM's IEEE 754 sign bit.
+      // The standard Double formatter would otherwise stringify -0 as 0.
+      if is_negative_zero(x) {
+        Json::number(x, repr="-0.0")
+      } else {
+        Json::number(x)
+      }
     }
     Integer(x) => {
       let n = @string.parse_int64(x) catch { _ => raise Invalid("integer") }
@@ -92,6 +98,9 @@ fn plain_decode(
       guard n >= -9007199254740991.0 && n <= 9007199254740991.0 else {
         raise Invalid("JSON number outside interoperable range")
       }
+      if is_negative_zero(n) {
+        return Float(n)
+      }
       let integer = n.to_int64()
       if integer.to_double() == n {
         Integer(integer.to_string())
@@ -126,8 +135,9 @@ fn plain_decode(
 }
 
 ///|
-/// Imports a binary64 JSON DOM. Integral safe numbers become Integer, arrays
-/// become Vector, object keys become Text. Exact source spelling is not retained.
+/// Imports a binary64 JSON DOM. Integral safe numbers become Integer except
+/// negative zero, which stays Float to preserve its IEEE 754 sign. Arrays become
+/// Vector, object keys become Text. Exact source spelling is not retained.
 pub fn from_plain_json(
   json : Json,
   limits~ : Limits = Limits::default(),

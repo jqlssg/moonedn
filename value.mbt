@@ -2,6 +2,8 @@
 /// EDN values. Integer/BigInteger contain normalized decimal digits, Decimal
 /// contains an exact decimal literal without its M suffix. Arrays are owned by
 /// callers; use clone_value before exposing a separately editable value.
+/// Float retains finite IEEE 754 binary64 bits, including signed zero. Integer
+/// zero has no sign; Decimal preserves its literal spelling.
 pub(all) enum Value {
   Nil
   Bool(Bool)

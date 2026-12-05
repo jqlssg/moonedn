@@ -115,6 +115,8 @@ fn equal_inner(
 ///|
 /// EDN collection equality ignores map/set order and treats lists as sequences.
 /// Numeric precision is significant: 1, 1N, 1.0 and 1M are distinct categories.
+/// Float equality is numeric: +0.0 and -0.0 compare equal (also as keys).
+/// It does not prove bit-for-bit preservation; serialization retains zero signs.
 /// The work budget bounds quadratic comparisons for arbitrary collection keys.
 pub fn equivalent(
   a : Value,

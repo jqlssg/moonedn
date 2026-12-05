@@ -11,3 +11,5 @@
 CI 固定发布工具链并运行 wasm-gc、wasm、js、native 的 check/build/test 和四个示例。每次源代码变化需以同一提交重新验证；旧 CI 不证明新提交通过。发布后在独立无凭据且无旧依赖缓存的消费者验证精确版本。
 
 `tags_rfc3339_wbtest.mbt` 覆盖标准时间值、精确小数、偏移元信息保留、重复检测、手工 tag 写入及错误输入；`inst_oracle_wbtest.mbt` 含 435 个可由 `tools/generate_inst_vectors.py --check` 重算的独立预期，含 135 个全历史闰秒偏移案例、300 个 Python 公历计算案例。使用 `--iers-file` 可直接核对最新官方事件与实现；具体来源与边界见 inst-compatibility.md。
+
+负零回归及独立 binary64 样本见 [数值保真说明](numeric-compatibility.md)。276 个浮点向量与 435 个时间向量、200 个 EDN 差分样本分别计数，不混同于测试组数。浮点往返以原始 64 位模式判断，补充倒数与有符号角度，避免正负零数值相等导致假阳性。生成器核对加入 CI。
