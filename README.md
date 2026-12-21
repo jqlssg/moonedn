@@ -2,7 +2,7 @@
 
 MoonEDN 是一个用 MoonBit 实现的 EDN 值读写与结构工具库，用于配置文件、Clojure/Datomic 系统之间的数据交换，以及编辑器和开发工具中的格式化、查询与修改。
 
-模块：`jqlssg/moonedn@0.1.3`。核心不依赖第三方包，不访问文件、网络或环境变量。格式依据是 [edn-format/edn](https://github.com/edn-format/edn)，实际兼容边界见下文；它不执行 Clojure 代码。
+模块：`jqlssg/moonedn@0.1.4`。核心不依赖第三方包，不访问文件、网络或环境变量。格式依据是 [edn-format/edn](https://github.com/edn-format/edn)，实际兼容边界见下文；它不执行 Clojure 代码。
 
 ## 用户与完整工作流
 
@@ -14,13 +14,13 @@ MoonEDN 是一个用 MoonBit 实现的 EDN 值读写与结构工具库，用于�
 
 ## 安装与环境
 
-要求 `moonc >= 0.10.16`。本版固定验证工具链为 `moonc v0.10.22+124d61d05`、`moon 0.1.30261119`。四种目标为 `wasm-gc`、`wasm`、`js` 和 `native`；JS 运行需要 Node.js，native 需要 C 编译器。默认目标是 wasm-gc。CI 在 Linux 上分别检查、构建、测试和运行四个示例。
+要求 `moonc >= 1.0.0-rc1`。本版固定验证工具链为 `moonc v1.0.0-rc2+ca74ebe6d`、`moon 0.1.20261207`、`moonrun 0.1.20261207` 和配套 core。四种目标为 `wasm-gc`、`wasm`、`js` 和 `native`；JS 运行需要 Node.js，native 需要 C 编译器。默认目标是 wasm-gc。CI 在 Linux 上分别检查、构建、测试和运行四个示例。
 
 在已有 MoonBit 工程的 `moon.mod` 中加入精确依赖：
 
 ```moonbit
 import {
-  "jqlssg/moonedn@0.1.3",
+  "jqlssg/moonedn@0.1.4",
 }
 ```
 
@@ -77,7 +77,7 @@ moon run examples/inst --deny-warn
 | `Reader::next_token` | 带起止位置的低层词法接口，供编辑器使用；同一 reader 不混用 token 与 value 读取 |
 | `write` / `pretty` | 紧凑输出 / 可配置宽度和缩进的格式化 |
 | `equivalent` | 数字类别精度敏感，序列按元素比较，map/set 忽略次序 |
-| `to_tagged_json` / `from_tagged_json` | 保留所有 EDN 类型、任意 map 键和数字字面量的 JSON DOM 传输 |
+| `to_tagged_json` / `from_tagged_json` | 保留 EDN 类型、任意 map 键、精确十进制字面量及浮点位值的 JSON DOM 传输 |
 | `to_plain_json` / `from_plain_json` | 明确受限的普通 JSON 投影，拒绝不能安全表示的类型 |
 | `lookup` / `require_at` / `contains_path` | 类型化路径查询；结果数组脱离输入 |
 | `transact` | 带前置条件的替换、map 赋值、序列插入和删除；失败不产生部分修改 |
@@ -142,6 +142,10 @@ let next = @edn.transact(config, [
 
 `Reader` 拥有完整源字符串，逐个产出值，并不实现文件/网络分块流。多次 `read_next` 共用文档工作预算，读取错误后 reader 失效，须重新创建。位置、列和 token span 是 Unicode scalar 索引，不是 UTF-8 字节或 UTF-16 偏移；行列从 1 开始，CRLF 算一次换行。
 
+`next_token` 和 `read_next` 发生读取错误后都拒绝继续读取，避免把错误位置之后的残片当作新输入。正常到达文档末尾仍返回 `None`。
+
+tagged JSON 解码按 UTF-16 单元检查每个字符串载荷和 tag 名称的 `token` 上限，并对整个值累计 `input`。浮点数在转换前按原始拼写计费；类型标记不占载荷预算。编码同样检查载荷长度，完整 JSON 文本还受输出上限约束。`examples/interchange` 将实际 JSON 文本重新解析，验证负零位值和复杂键。
+
 解析不调用应用 tag handler，不求值；`#_` 中也不执行回调。`resolve_tag` 是解析后的显式操作。库限制自己的遍历，不能限制任意调用者回调的运行时间或分配。
 
 ## 兼容范围与非目标
@@ -176,7 +180,7 @@ moon build --deny-warn
 moon test --deny-warn
 ```
 
-当前共 38 组测试。新增负零位模式、倒数符号、有符号角度与嵌套结构回归，以及 276 个由独立 Python `struct`/`float` 生成的有限 binary64 位级预期（含双零、次正规数与最大有限值），避免数值等价掩盖符号丢失。测试包含标准合法/畸形输入、Unicode、精度与时区、复杂键/重复元素、reader 失败状态、全部资源预算、JSON 碰撞、脱离输入的事务/变换，以及三个真实工作流。新增 435 个独立时间预期（全部 27 个 IERS 闰秒 × 5 种偏移，以及 Python `datetime` 生成的 300 个普通公历时间），并有 200 个由独立 `edn_format 0.7.5` 得出的比较样本和 2,000 组生成树往返；这不代表已经证明所有 EDN 实现行为相同。
+当前共 41 组测试，覆盖分词失败状态和保真 JSON 的单项、累计载荷边界。另有负零位模式、倒数符号、有符号角度与嵌套结构回归，以及 276 个由独立 Python `struct`/`float` 生成的有限 binary64 位级预期（含双零、次正规数与最大有限值），避免数值等价掩盖符号丢失。测试包含标准合法/畸形输入、Unicode、精度与时区、复杂键/重复元素、reader 失败状态、全部资源预算、JSON 碰撞、脱离输入的事务/变换，以及三个真实工作流。新增 435 个独立时间预期（全部 27 个 IERS 闰秒 × 5 种偏移，以及 Python `datetime` 生成的 300 个普通公历时间），并有 200 个由独立 `edn_format 0.7.5` 得出的比较样本和 2,000 组生成树往返；这不代表已经证明所有 EDN 实现行为相同。
 
 独立参考样本由自有生成器产生，不复制上游测试：
 

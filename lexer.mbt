@@ -173,6 +173,12 @@ fn Reader::character(self : Reader) -> Char raise EdnError {
 ///|
 /// Low-level tokenization for editors. Do not mix token and value reading on one reader.
 pub fn Reader::next_token(self : Reader) -> SpannedToken? raise EdnError {
+  guard !self.failed else {
+    raise Invalid("reader has failed; create a new reader")
+  }
+  errdefer {
+    self.failed = true
+  }
   self.skip_space()
   if self.pos == self.chars.length() {
     return None

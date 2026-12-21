@@ -16,9 +16,17 @@ fn encode_json(
     Integer(x) => json_pair("integer", Json::string(x))
     BigInteger(x) => json_pair("big-integer", Json::string(x))
     Decimal(x) => json_pair("decimal", Json::string(x))
-    Float(x) => json_pair("float", Json::string(float_text(x)))
+    Float(x) => {
+      let text = float_text(x)
+      check_text(text, work)
+      json_pair("float", Json::string(text))
+    }
     Text(x) => json_pair("string", Json::string(x))
-    Character(x) => json_pair("character", Json::string(x.to_string()))
+    Character(x) => {
+      let text = x.to_string()
+      check_text(text, work)
+      json_pair("character", Json::string(text))
+    }
     Symbol(x) => json_pair("symbol", Json::string(x))
     Keyword(x) => json_pair("keyword", Json::string(x))
     List(items) | Vector(items) | Set(items) =>
@@ -49,10 +57,11 @@ fn encode_json(
 }
 
 ///|
-fn json_string(json : Json) -> String raise EdnError {
+fn json_payload(json : Json, work : Work) -> String raise EdnError {
   guard json is Json::String(s) else {
     raise Invalid("tagged JSON string required")
   }
+  check_text(s, work)
   s
 }
 
@@ -69,14 +78,19 @@ fn decode_json(json : Json, work : Work, depth : Int32) -> Value raise EdnError 
   work.tick(depth)
   let xs = json_array(json)
   guard !xs.is_empty() else { raise Invalid("empty tagged JSON node") }
-  let kind = json_string(xs[0])
+  guard xs[0] is Json::String(kind) else {
+    raise Invalid("tagged JSON kind must be a string")
+  }
   if kind == "nil" {
     guard xs.length() == 1 else { raise Invalid("nil JSON arity") }
     return Nil
   }
   if kind == "tagged" {
     guard xs.length() == 3 else { raise Invalid("tagged JSON arity") }
-    return Tagged(json_string(xs[1]), decode_json(xs[2], work, depth + 1))
+    return Tagged(
+      json_payload(xs[1], work),
+      decode_json(xs[2], work, depth + 1),
+    )
   }
   guard xs.length() == 2 else { raise Invalid("tagged JSON arity") }
   let payload = xs[1]
@@ -87,21 +101,21 @@ fn decode_json(json : Json, work : Work, depth : Int32) -> Value raise EdnError 
       }
       Bool(payload is Json::True)
     }
-    "integer" => Integer(json_string(payload))
-    "big-integer" => BigInteger(json_string(payload))
-    "decimal" => Decimal(json_string(payload))
+    "integer" => Integer(json_payload(payload, work))
+    "big-integer" => BigInteger(json_payload(payload, work))
+    "decimal" => Decimal(json_payload(payload, work))
     "float" => {
-      let v = parse_number(json_string(payload))
+      let v = parse_number(json_payload(payload, work))
       guard v is Float(_) else {
         raise Invalid("float JSON payload must have floating grammar")
       }
       v
     }
-    "string" => Text(json_string(payload))
-    "symbol" => Symbol(json_string(payload))
-    "keyword" => Keyword(json_string(payload))
+    "string" => Text(json_payload(payload, work))
+    "symbol" => Symbol(json_payload(payload, work))
+    "keyword" => Keyword(json_payload(payload, work))
     "character" => {
-      let chars = json_string(payload).to_array()
+      let chars = json_payload(payload, work).to_array()
       guard chars.length() == 1 else {
         raise Invalid("character JSON payload requires one scalar")
       }

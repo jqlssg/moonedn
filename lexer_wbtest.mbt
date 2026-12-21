@@ -23,3 +23,41 @@ test "tokens and Unicode escapes" {
     assert_true(bad, msg=source)
   }
 }
+
+///|
+test "token failures invalidate all subsequent reads, but EOF is stable" {
+  for source in ["\\bad true", "\"\\q\" false", "#1 2", "toolong ok"] {
+    let reader = Reader::new(source, limits={ ..Limits::default(), token: 5, })
+    let failed = try {
+      ignore(reader.next_token())
+      false
+    } catch {
+      Syntax(_, _) => source != "toolong ok"
+      Limit(_) => source == "toolong ok"
+      _ => false
+    }
+    assert_true(failed, msg=source)
+    let pos = reader.offset()
+    let blocked = try {
+      ignore(reader.next_token())
+      false
+    } catch {
+      Invalid(_) => true
+      _ => false
+    }
+    assert_true(blocked)
+    let blocked_value = try {
+      ignore(reader.read_next())
+      false
+    } catch {
+      Invalid(_) => true
+      _ => false
+    }
+    assert_true(blocked_value)
+    assert_eq(reader.offset(), pos)
+  }
+  let complete = Reader::new("true ; end")
+  assert_true(complete.next_token() is Some(_))
+  assert_true(complete.next_token() is None)
+  assert_true(complete.next_token() is None)
+}

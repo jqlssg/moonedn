@@ -1,5 +1,6 @@
 import {
   "jqlssg/moonedn" @edn,
+  "moonbitlang/core/json",
 }
 
 pkgtype(kind: "executable")

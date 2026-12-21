@@ -23,3 +23,63 @@ test "lossless JSON transport and malformed schema" {
     assert_true(bad)
   }
 }
+
+///|
+test "tagged JSON applies token limits to original float and character spellings" {
+  for
+    (wire, size) in [
+      ("[\"float\",\"1.00\"]", 4),
+      ("[\"float\",\"-0e000\"]", 6),
+      ("[\"character\",\"🙂\"]", 2),
+    ] {
+    let json = @json.parse(wire)
+    let exact = { ..Limits::default(), token: size, }
+    let value = from_tagged_json(json, limits=exact)
+    assert_true(value is Float(_) || value is Character('🙂'))
+    let blocked = try {
+      ignore(from_tagged_json(json, limits={ ..exact, token: size - 1, }))
+      false
+    } catch {
+      Limit(_) => true
+      _ => false
+    }
+    assert_true(blocked, msg=wire)
+  }
+  for (value, size) in [(read("-0.0"), 4), (Character('🙂'), 2)] {
+    let exact = { ..Limits::default(), token: size, }
+    let wire = to_tagged_json(value, limits=exact)
+    assert_eq(write(from_tagged_json(wire, limits=exact)), write(value))
+    let blocked = try {
+      ignore(to_tagged_json(value, limits={ ..exact, token: size - 1, }))
+      false
+    } catch {
+      Limit(_) => true
+      _ => false
+    }
+    assert_true(blocked)
+  }
+}
+
+///|
+test "tagged JSON shares the input budget across scalar kinds and nested tags" {
+  for
+    (wire, size, expected) in [
+      ("[\"vector\",[[\"float\",\"1.0\"],[\"float\",\"2.0\"]]]", 6, "[1.0 2.0]"),
+      (
+        "[\"tagged\",\"a\",[\"list\",[[\"string\",\"x\"],[\"character\",\"🙂\"],[\"float\",\"-0.0\"]]]]",
+        8, "#a (\"x\" \\🙂 -0.0)",
+      ),
+    ] {
+    let json = @json.parse(wire)
+    let exact = { ..Limits::default(), input: size, }
+    assert_eq(write(from_tagged_json(json, limits=exact)), expected)
+    let blocked = try {
+      ignore(from_tagged_json(json, limits={ ..exact, input: size - 1, }))
+      false
+    } catch {
+      Limit(_) => true
+      _ => false
+    }
+    assert_true(blocked)
+  }
+}
