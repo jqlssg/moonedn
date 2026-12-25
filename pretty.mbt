@@ -22,16 +22,33 @@ fn newline_indent(
 }
 
 ///|
+// Offsets are UTF-16 boundaries from Output. next skips every descendant
+// when the whole subtree fits on a line.
+priv struct CompactSpan {
+  start : Int32
+  stop : Int32
+  next : Int32
+}
+
+///|
+priv struct PrettyPlan {
+  text : String
+  spans : Array[CompactSpan]
+  mut cursor : Int32
+}
+
+///|
 fn pretty_inner(
   value : Value,
   out : Output,
-  work : Work,
+  plan : PrettyPlan,
   level : Int32,
   layout : Layout,
   key_width~ : Int32 = 0,
 ) -> Unit raise EdnError {
-  work.tick(level)
-  let compact = render_inner(value, work, level, false)
+  let span = plan.spans[plan.cursor]
+  plan.cursor += 1
+  let compact = plan.text[span.start:span.stop]
   let space = layout.width - level * layout.indent
   if key_width > 0 {
     if compact.length() < space - key_width {
@@ -41,7 +58,8 @@ fn pretty_inner(
     }
   }
   if compact.length() <= space {
-    out.put(compact)
+    out.put(compact.to_owned())
+    plan.cursor = span.next
     return
   }
   match value {
@@ -54,7 +72,7 @@ fn pretty_inner(
       out.put(open)
       for item in items {
         newline_indent(out, level + 1, layout)
-        pretty_inner(item, out, work, level + 1, layout)
+        pretty_inner(item, out, plan, level + 1, layout)
       }
       if !items.is_empty() {
         newline_indent(out, level, layout)
@@ -66,11 +84,11 @@ fn pretty_inner(
       for (key, item) in entries {
         newline_indent(out, level + 1, layout)
         let start = out.size
-        pretty_inner(key, out, work, level + 1, layout)
+        pretty_inner(key, out, plan, level + 1, layout)
         pretty_inner(
           item,
           out,
-          work,
+          plan,
           level + 1,
           layout,
           key_width=out.size - start,
@@ -84,9 +102,9 @@ fn pretty_inner(
     Tagged(name, child) => {
       out.put("#" + name)
       newline_indent(out, level + 1, layout)
-      pretty_inner(child, out, work, level + 1, layout)
+      pretty_inner(child, out, plan, level + 1, layout)
     }
-    _ => out.put(compact)
+    _ => out.put(compact.to_owned())
   }
 }
 
@@ -106,7 +124,13 @@ pub fn pretty(
   }
   validate_value(value, limits~)
   let out = Output::new(limits.input)
-  pretty_inner(value, out, Work::new(limits), 0, layout) catch {
+  try {
+    let spans = []
+    let flat = Output::new(limits.input, spans=Some(spans))
+    write_inner(value, flat, Work::new(limits), 0, false)
+    let plan = PrettyPlan::{ text: flat.builder.to_string(), spans, cursor: 0, }
+    pretty_inner(value, out, plan, 0, layout)
+  } catch {
     // Width is a preference; an oversized layout can still fit compactly.
     Limit("output units") => return write(value, limits~)
     e => raise e

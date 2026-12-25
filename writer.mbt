@@ -4,11 +4,16 @@ priv struct Output {
   limit : Int32
   tight : Bool
   mut size : Int32
+  spans : Array[CompactSpan]?
 }
 
 ///|
-fn Output::new(limit : Int32, tight~ : Bool = false) -> Output {
-  { builder: StringBuilder(), limit, tight, size: 0, }
+fn Output::new(
+  limit : Int32,
+  tight~ : Bool = false,
+  spans~ : Array[CompactSpan]? = None,
+) -> Output {
+  { builder: StringBuilder(), limit, tight, spans, size: 0, }
 }
 
 ///|
@@ -191,6 +196,16 @@ fn write_inner(
   canonical : Bool,
 ) -> Unit raise EdnError {
   work.tick(depth)
+  // Only pretty requests a preorder index into the compact document.
+  let start = out.size
+  let index = match out.spans {
+    Some(spans) => {
+      let i = spans.length()
+      spans.push({ start, stop: start, next: i, })
+      i
+    }
+    None => 0
+  }
   let limit = work.limits.token
   match value {
     Nil => out.token("nil", limit)
@@ -266,6 +281,9 @@ fn write_inner(
       }
       out.put("}")
     }
+  }
+  if out.spans is Some(spans) {
+    spans[index] = { start, stop: out.size, next: spans.length(), }
   }
 }
 

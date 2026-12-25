@@ -44,6 +44,16 @@ fn equal_inner(
   depth : Int32,
 ) -> Bool raise EdnError {
   work.tick(depth)
+  equal_body(a, b, work, depth)
+}
+
+///|
+fn equal_body(
+  a : Value,
+  b : Value,
+  work : Work,
+  depth : Int32,
+) -> Bool raise EdnError {
   match (a, b) {
     (Nil, Nil) => true
     (Bool(x), Bool(y)) => x == y
@@ -109,7 +119,7 @@ fn equal_inner(
 /// Numeric precision is significant: 1, 1N, 1.0 and 1M are distinct categories.
 /// Float equality is numeric: +0.0 and -0.0 compare equal (also as keys).
 /// It does not prove bit-for-bit preservation; serialization retains zero signs.
-/// The work budget bounds quadratic comparisons for arbitrary collection keys.
+/// The work budget includes child visits when indexing compound keys.
 pub fn equivalent(
   a : Value,
   b : Value,
