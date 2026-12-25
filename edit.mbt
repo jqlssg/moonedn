@@ -146,6 +146,7 @@ fn apply_one(value : Value, edit : Edit, work : Work) -> Value raise EdnError {
   guard path.length() <= work.limits.depth else {
     raise Limit("edit path depth")
   }
+  validate_path_keys(path, work)
   match edit {
     Replace(_, item) => {
       let item = clone_inner(item, work, 0)
@@ -185,7 +186,8 @@ fn apply_one(value : Value, edit : Edit, work : Work) -> Value raise EdnError {
         work,
       )
     }
-    Check(_, expected) =>
+    Check(_, expected) => {
+      let expected = clone_inner(expected, work, 0)
       rewrite_at(
         value,
         path,
@@ -198,6 +200,7 @@ fn apply_one(value : Value, edit : Edit, work : Work) -> Value raise EdnError {
         },
         work,
       )
+    }
   }
 }
 

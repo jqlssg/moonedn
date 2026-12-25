@@ -22,7 +22,10 @@ fn Reader::parse_token(
     }
     Tag(name) => {
       let value = self.required(work, depth + 1)
-      validate_tag(name, value)
+      validate_tag(name, value) catch {
+        Invalid(message) => raise Syntax(span.start, message)
+        e => raise e
+      }
       Tagged(name, value)
     }
     Open(c) => self.collection(c, work, depth)
@@ -54,6 +57,8 @@ fn Reader::collection(
     _ => '}'
   }
   let values : Array[Value] = []
+  let index = KeyIndex::new()
+  let mut last_key = 0
   while true {
     let token = self.next_token()
     guard token is Some(span) else {
@@ -80,33 +85,33 @@ fn Reader::collection(
       self.limits.container
     }
     guard values.length() < max_items else { raise Limit("collection length") }
-    values.push(self.parse_token(span, work, depth + 1))
+    let value = self.parse_token(span, work, depth + 1)
+    if open == '#' || (open == '{' && values.length() % 2 == 0) {
+      last_key = span.start
+      guard index.insert(value, work, depth + 1) else {
+        raise Syntax(
+          span.start,
+          if open == '#' {
+            "duplicate set element"
+          } else {
+            "duplicate map key"
+          },
+        )
+      }
+    }
+    values.push(value)
   }
   match open {
     '(' => List(values)
     '[' => Vector(values)
-    '#' => {
-      for i in 0..<values.length() {
-        for j in 0..<i {
-          guard !equal_inner(values[i], values[j], work, depth + 1) else {
-            raise Syntax(self.pos, "duplicate set element")
-          }
-        }
-      }
-      Set(values)
-    }
+    '#' => Set(values)
     _ => {
       guard values.length() % 2 == 0 else {
-        raise Syntax(self.pos, "map needs an even number of values")
+        raise Syntax(last_key, "map needs an even number of values")
       }
       let pairs : Array[(Value, Value)] = []
       let mut i = 0
       while i < values.length() {
-        for (key, _) in pairs {
-          guard !equal_inner(key, values[i], work, depth + 1) else {
-            raise Syntax(self.pos, "duplicate map key")
-          }
-        }
         pairs.push((values[i], values[i + 1]))
         i += 2
       }
@@ -119,6 +124,14 @@ fn Reader::collection(
 /// Reads the next value, skipping discards. The document-wide budget persists
 /// across calls; after a syntax/resource error the reader is poisoned.
 pub fn Reader::read_next(self : Reader) -> Value? raise EdnError {
+  match self.next_spanned() {
+    Some((_, value)) => Some(value)
+    None => None
+  }
+}
+
+///|
+fn Reader::next_spanned(self : Reader) -> (Int32, Value)? raise EdnError {
   guard !self.failed else {
     raise Invalid("reader has failed; create a new reader")
   }
@@ -140,7 +153,7 @@ pub fn Reader::read_next(self : Reader) -> Value? raise EdnError {
     }
     let value = self.parse_token(span, work, 0)
     self.nodes = work.visited
-    return Some(value)
+    return Some((span.start, value))
   } nobreak {
     None
   }
@@ -155,8 +168,8 @@ pub fn read(
   guard reader.read_next() is Some(value) else {
     raise Syntax(reader.offset(), "one value expected")
   }
-  guard reader.read_next() is None else {
-    raise Syntax(reader.offset(), "trailing value")
+  if reader.next_spanned() is Some((start, _)) {
+    raise Syntax(start, "trailing value")
   }
   value
 }

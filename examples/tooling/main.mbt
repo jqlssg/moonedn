@@ -13,14 +13,18 @@ fn main raise {
   }
   assert_eq(count, 2)
   let invalid = "{:x [1 2}"
-  try {
-    let _ = @edn.read(invalid)
+  let result = try {
+    ignore(@edn.read(invalid))
+    None
   } catch {
-    error => {
-      let diagnostic = @edn.diagnose(invalid, error)
-      assert_eq(diagnostic.line, Some(1))
-      println(diagnostic.message)
-    }
+    error => Some(@edn.diagnose(invalid, error))
   }
+  guard result is Some(diagnostic) &&
+    diagnostic.line is Some(line) &&
+    diagnostic.column is Some(column) else {
+    fail("expected a diagnostic with source location")
+  }
+  assert_eq((line, column), (1, 9))
+  println("\{line}:\{column} " + diagnostic.message)
   println("events=" + count.to_string())
 }

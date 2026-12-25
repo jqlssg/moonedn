@@ -4,10 +4,19 @@ fn json_pair(kind : String, payload : Json) -> Json {
 }
 
 ///|
+// Character wire payloads retain the v1 one- or two-unit limit.
+fn check_character_units(text : String, work : Work) -> Unit raise EdnError {
+  guard text.length() <= work.limits.token else {
+    raise Limit("character units")
+  }
+}
+
+///|
 fn encode_json(
   value : Value,
   work : Work,
   depth : Int32,
+  tight~ : Bool,
 ) -> Json raise EdnError {
   work.tick(depth)
   match value {
@@ -17,13 +26,14 @@ fn encode_json(
     BigInteger(x) => json_pair("big-integer", Json::string(x))
     Decimal(x) => json_pair("decimal", Json::string(x))
     Float(x) => {
-      let text = float_text(x)
+      let text = bounded_float_text(x, work.limits.token, tight~)
       check_text(text, work)
       json_pair("float", Json::string(text))
     }
     Text(x) => json_pair("string", Json::string(x))
     Character(x) => {
       let text = x.to_string()
+      check_character_units(text, work)
       check_text(text, work)
       json_pair("character", Json::string(text))
     }
@@ -32,7 +42,9 @@ fn encode_json(
     List(items) | Vector(items) | Set(items) =>
       json_pair(
         value.kind(),
-        Json::array(items.map(item => encode_json(item, work, depth + 1))),
+        Json::array(
+          items.map(item => encode_json(item, work, depth + 1, tight~)),
+        ),
       )
     Mapping(entries) =>
       json_pair(
@@ -41,8 +53,8 @@ fn encode_json(
           entries.map(entry => {
             let (key, item) = entry
             Json::array([
-              encode_json(key, work, depth + 1),
-              encode_json(item, work, depth + 1),
+              encode_json(key, work, depth + 1, tight~),
+              encode_json(item, work, depth + 1, tight~),
             ])
           }),
         ),
@@ -51,7 +63,7 @@ fn encode_json(
       Json::array([
         Json::string("tagged"),
         Json::string(name),
-        encode_json(child, work, depth + 1),
+        encode_json(child, work, depth + 1, tight~),
       ])
   }
 }
@@ -115,7 +127,9 @@ fn decode_json(json : Json, work : Work, depth : Int32) -> Value raise EdnError 
     "symbol" => Symbol(json_payload(payload, work))
     "keyword" => Keyword(json_payload(payload, work))
     "character" => {
-      let chars = json_payload(payload, work).to_array()
+      let text = json_payload(payload, work)
+      check_character_units(text, work)
+      let chars = text.to_array()
       guard chars.length() == 1 else {
         raise Invalid("character JSON payload requires one scalar")
       }
@@ -156,6 +170,19 @@ fn decode_json(json : Json, work : Work, depth : Int32) -> Value raise EdnError 
 }
 
 ///|
+fn encode_bounded_json(
+  value : Value,
+  limits : Limits,
+  tight~ : Bool,
+) -> Json raise EdnError {
+  let json = encode_json(value, Work::new(limits), 0, tight~)
+  guard json.stringify().length() <= limits.input else {
+    raise Limit("JSON output units")
+  }
+  json
+}
+
+///|
 /// Lossless v1 transport: [kind,payload], with string-valued numbers, pair maps,
 /// explicit list/vector kinds, and ["tagged",name,child] for extension elements.
 pub fn to_tagged_json(
@@ -163,11 +190,13 @@ pub fn to_tagged_json(
   limits~ : Limits = Limits::default(),
 ) -> Json raise EdnError {
   validate_value(value, limits~)
-  let json = encode_json(value, Work::new(limits), 0)
-  guard json.stringify().length() <= limits.input else {
-    raise Limit("JSON output units")
+  // Keep the default wire spelling unless it alone exceeds the budget.
+  // A shorter exponent form may fit even after including the JSON envelope.
+  encode_bounded_json(value, limits, tight=false) catch {
+    Limit("aggregate text units") | Limit("JSON output units") =>
+      encode_bounded_json(value, limits, tight=true)
+    e => raise e
   }
-  json
 }
 
 ///|

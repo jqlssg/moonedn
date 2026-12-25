@@ -119,22 +119,41 @@ pub fn diagnose(
     Invalid(message) => (None, "invalid value: " + message)
     PathError(message) => (None, "path: " + message)
   }
-  if offset is Some(pos) {
-    let reader = Reader::new(source)
-    if pos >= 0 && pos <= reader.source_length() {
-      let (line, column) = reader.location(pos)
-      let start = if pos > context { pos - context } else { 0 }
-      let end = if pos + context < reader.source_length() {
-        pos + context
-      } else {
-        reader.source_length()
+  // The source may have been read with a larger budget. Scan to the end of
+  // the excerpt without allocating a second reader or adding context to pos.
+  if offset is Some(pos) && pos >= 0 && pos <= source.length() {
+    let excerpt = StringBuilder()
+    let mut index = 0
+    let mut line = 1
+    let mut column = 1
+    let mut after_cr = false
+    for c in source {
+      if index - pos >= context {
+        break
       }
+      if index >= pos - context {
+        excerpt.write_char(c)
+      }
+      if index < pos {
+        if c == '\r' || c == '\n' {
+          if c != '\n' || !after_cr {
+            line += 1
+          }
+          column = 1
+        } else {
+          column += 1
+        }
+        after_cr = c == '\r'
+      }
+      index += 1
+    }
+    if index >= pos {
       return {
         message,
         offset,
         line: Some(line),
         column: Some(column),
-        excerpt: chars_slice(reader.chars, start, end),
+        excerpt: excerpt.to_string(),
       }
     }
   }

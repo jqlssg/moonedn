@@ -2,12 +2,13 @@
 priv struct Output {
   builder : StringBuilder
   limit : Int32
+  tight : Bool
   mut size : Int32
 }
 
 ///|
-fn Output::new(limit : Int32) -> Output {
-  { builder: StringBuilder(), limit, size: 0, }
+fn Output::new(limit : Int32, tight~ : Bool = false) -> Output {
+  { builder: StringBuilder(), limit, tight, size: 0, }
 }
 
 ///|
@@ -25,9 +26,53 @@ fn Output::char(self : Output, c : Char) -> Unit raise EdnError {
 }
 
 ///|
-fn quoted_output(text : String, out : Output) -> Unit raise EdnError {
+fn Output::token(
+  self : Output,
+  text : String,
+  limit : Int32,
+) -> Unit raise EdnError {
+  guard text.length() <= limit || text.char_length() <= limit else {
+    raise Limit("output token length")
+  }
+  self.put(text)
+}
+
+///|
+// Prefer escaped control characters. Literal controls are also valid inside
+// EDN strings, and may be the only spelling that fits the original budget.
+fn quoted_output(
+  text : String,
+  out : Output,
+  limit : Int32,
+) -> Unit raise EdnError {
+  let mut room = limit - text.char_length()
+  guard room >= 2 else { raise Limit("output string token") }
+  room -= 2
+  let mut extra = 0
+  let mut escape = !out.tight
+  for c in text {
+    if c == '"' || c == '\\' {
+      guard room > 0 else { raise Limit("output string token") }
+      room -= 1
+    } else if escape && c.to_int() < 32 {
+      let cost = match c {
+        '\n' | '\r' | '\t' | '\b' | '\u{000c}' => 1
+        _ => 5
+      }
+      if cost > room - extra {
+        escape = false
+      } else {
+        extra += cost
+      }
+    }
+  }
+  escape = escape && extra <= room
   out.put("\"")
   for c in text {
+    if !escape && c.to_int() < 32 {
+      out.char(c)
+      continue
+    }
     match c {
       '"' => out.put("\\\"")
       '\\' => out.put("\\\\")
@@ -65,6 +110,50 @@ fn float_text(x : Double) -> String {
 }
 
 ///|
+// Shift the decimal point without rounding again. Keep the ordinary spelling
+// whenever possible, including the sign of a floating zero.
+fn bounded_float_text(
+  x : Double,
+  limit : Int32,
+  tight~ : Bool = false,
+) -> String raise EdnError {
+  let text = float_text(x)
+  if x != 0.0 && (tight || text.length() > limit) {
+    let shorter = decimal_key(text)
+    if shorter.length() < text.length() && shorter.length() <= limit {
+      return shorter
+    }
+  }
+  if text.length() <= limit {
+    return text
+  }
+  raise Limit("output float token")
+}
+
+///|
+fn character_text(c : Char, limit : Int32) -> String {
+  match c {
+    ' ' => "\\space"
+    '\t' => "\\tab"
+    '\n' if limit >= 8 => "\\newline"
+    '\r' if limit >= 7 => "\\return"
+    _ => {
+      if !c.is_whitespace() && (!c.is_control() || limit < 6) {
+        return "\\" + c.to_string()
+      }
+      let n = c.to_int()
+      let digits = "0123456789abcdef".to_array()
+      let result = StringBuilder()
+      result.write_string("\\u")
+      for shift in [12, 8, 4, 0] {
+        result.write_char(digits[(n >> shift) & 15])
+      }
+      result.to_string()
+    }
+  }
+}
+
+///|
 fn write_items(
   items : Array[Value],
   out : Output,
@@ -86,8 +175,9 @@ fn render_inner(
   work : Work,
   depth : Int32,
   canonical : Bool,
+  tight~ : Bool = false,
 ) -> String raise EdnError {
-  let out = Output::new(work.limits.input)
+  let out = Output::new(work.limits.input, tight~)
   write_inner(value, out, work, depth, canonical)
   out.builder.to_string()
 }
@@ -101,48 +191,20 @@ fn write_inner(
   canonical : Bool,
 ) -> Unit raise EdnError {
   work.tick(depth)
+  let limit = work.limits.token
   match value {
-    Nil => out.put("nil")
-    Bool(x) => out.put(if x { "true" } else { "false" })
-    Integer(x) => out.put(x)
-    BigInteger(x) => {
-      out.put(x)
-      out.put("N")
-    }
-    Decimal(x) => {
-      out.put(x)
-      out.put("M")
-    }
-    Float(x) => out.put(float_text(x))
-    Text(x) => quoted_output(x, out)
-    Symbol(x) => out.put(x)
-    Keyword(x) => {
-      out.put(":")
-      out.put(x)
-    }
-    Character(c) => {
-      out.put("\\")
-      match c {
-        ' ' => out.put("space")
-        '\n' => out.put("newline")
-        '\r' => out.put("return")
-        '\t' => out.put("tab")
-        _ =>
-          if c.is_whitespace() || c.is_control() {
-            let n = c.to_int()
-            let hex = "0123456789abcdef".to_array()
-            out.put("u")
-            for shift in [12, 8, 4, 0] {
-              out.char(hex[(n >> shift) & 15])
-            }
-          } else {
-            out.char(c)
-          }
-      }
-    }
+    Nil => out.token("nil", limit)
+    Bool(x) => out.token(if x { "true" } else { "false" }, limit)
+    Integer(x) | Symbol(x) => out.token(x, limit)
+    BigInteger(x) => out.token(x + "N", limit)
+    Decimal(x) => out.token(x + "M", limit)
+    Float(x) => out.put(bounded_float_text(x, limit, tight=out.tight))
+    Text(x) => quoted_output(x, out, limit)
+    Keyword(x) => out.token(":" + x, limit)
+    Character(c) =>
+      out.token(character_text(c, if out.tight { 2 } else { limit }), limit)
     Tagged(name, child) => {
-      out.put("#")
-      out.put(name)
+      out.token("#" + name, limit)
       out.put(" ")
       write_inner(child, out, work, depth + 1, canonical)
     }
@@ -157,12 +219,12 @@ fn write_inner(
       out.put("]")
     }
     Set(items) => {
-      out.put("#{")
+      out.token("#{", limit)
       if canonical {
         let rendered = items.map(item => {
-          render_inner(item, work, depth + 1, true)
+          render_inner(item, work, depth + 1, true, tight=out.tight)
         })
-        rendered.sort()
+        rendered.sort_by((a, b) => a.lexical_compare(b))
         for i in 0..<rendered.length() {
           if i > 0 {
             out.put(" ")
@@ -179,16 +241,17 @@ fn write_inner(
       if canonical {
         let rendered = entries.map(entry => {
           let (key, item) = entry
-          render_inner(key, work, depth + 1, true) +
-          " " +
-          render_inner(item, work, depth + 1, true)
+          (render_inner(key, work, depth + 1, true, tight=out.tight), item)
         })
-        rendered.sort()
+        rendered.sort_by((a, b) => a.0.lexical_compare(b.0))
         for i in 0..<rendered.length() {
           if i > 0 {
             out.put(" ")
           }
-          out.put(rendered[i])
+          let (key, item) = rendered[i]
+          out.put(key)
+          out.put(" ")
+          write_inner(item, out, work, depth + 1, true)
         }
       } else {
         for i in 0..<entries.length() {
@@ -208,12 +271,18 @@ fn write_inner(
 
 ///|
 /// Deterministic compact EDN for a given representation. canonical=true sorts
-/// map entries and set elements by serialized text; this is not an EDN hash.
+/// map keys and set elements lexically by serialized text; this is not an EDN hash.
 pub fn write(
   value : Value,
   canonical~ : Bool = false,
   limits~ : Limits = Limits::default(),
 ) -> String raise EdnError {
   validate_value(value, limits~)
-  render_inner(value, Work::new(limits), 0, canonical)
+  // A locally affordable escape can leave too little room for later items.
+  // Retry the whole document once, without relaxing any budget or precision.
+  render_inner(value, Work::new(limits), 0, canonical) catch {
+    Limit("output units") =>
+      render_inner(value, Work::new(limits), 0, canonical, tight=true)
+    e => raise e
+  }
 }

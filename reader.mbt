@@ -1,12 +1,12 @@
 ///|
 /// A pull reader owns its source. Positions are Unicode scalar offsets.
 /// Limits.input is measured in UTF-16 units to bound allocation before decoding.
-pub struct Reader {
-  priv chars : Array[Char]
-  priv limits : Limits
-  priv mut pos : Int32
-  priv mut nodes : Int32
-  priv mut failed : Bool
+struct Reader {
+  chars : Array[Char]
+  limits : Limits
+  mut pos : Int32
+  mut nodes : Int32
+  mut failed : Bool
 }
 
 ///|

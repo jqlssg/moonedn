@@ -28,10 +28,19 @@ fn pretty_inner(
   work : Work,
   level : Int32,
   layout : Layout,
+  key_width~ : Int32 = 0,
 ) -> Unit raise EdnError {
   work.tick(level)
   let compact = render_inner(value, work, level, false)
-  if compact.length() + level * layout.indent <= layout.width {
+  let space = layout.width - level * layout.indent
+  if key_width > 0 {
+    if compact.length() < space - key_width {
+      out.put(" ")
+    } else {
+      newline_indent(out, level, layout)
+    }
+  }
+  if compact.length() <= space {
     out.put(compact)
     return
   }
@@ -56,9 +65,16 @@ fn pretty_inner(
       out.put("{")
       for (key, item) in entries {
         newline_indent(out, level + 1, layout)
+        let start = out.size
         pretty_inner(key, out, work, level + 1, layout)
-        out.put(" ")
-        pretty_inner(item, out, work, level + 1, layout)
+        pretty_inner(
+          item,
+          out,
+          work,
+          level + 1,
+          layout,
+          key_width=out.size - start,
+        )
       }
       if !entries.is_empty() {
         newline_indent(out, level, layout)
@@ -90,6 +106,10 @@ pub fn pretty(
   }
   validate_value(value, limits~)
   let out = Output::new(limits.input)
-  pretty_inner(value, out, Work::new(limits), 0, layout)
+  pretty_inner(value, out, Work::new(limits), 0, layout) catch {
+    // Width is a preference; an oversized layout can still fit compactly.
+    Limit("output units") => return write(value, limits~)
+    e => raise e
+  }
   out.builder.to_string()
 }

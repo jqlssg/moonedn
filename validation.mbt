@@ -1,6 +1,8 @@
 ///|
 fn check_text(text : String, work : Work) -> Unit raise EdnError {
-  guard text.length() <= work.limits.token else {
+  // Tokens count scalars like Reader; aggregate storage is counted in UTF-16.
+  guard text.length() <= work.limits.token ||
+    text.char_length() <= work.limits.token else {
     raise Limit("value text length")
   }
   guard text.length() <= work.limits.input - work.units else {
@@ -72,8 +74,9 @@ fn clone_inner(
     }
     Tagged(name, child) => {
       check_text(name, work)
-      validate_tag(name, child)
-      Tagged(name, clone_inner(child, work, depth + 1))
+      let copy = clone_inner(child, work, depth + 1)
+      validate_tag(name, copy)
+      Tagged(name, copy)
     }
     List(items) | Vector(items) | Set(items) => {
       guard items.length() <= work.limits.container else {
@@ -87,11 +90,10 @@ fn clone_inner(
         List(_) => List(result)
         Vector(_) => Vector(result)
         _ => {
-          for i in 0..<result.length() {
-            for j in 0..<i {
-              guard !equal_inner(result[i], result[j], work, depth + 1) else {
-                raise Invalid("duplicate set element")
-              }
+          let index = KeyIndex::new()
+          for item in result {
+            guard index.insert(item, work, depth + 1) else {
+              raise Invalid("duplicate set element")
             }
           }
           Set(result)
@@ -103,13 +105,12 @@ fn clone_inner(
         raise Limit("map length")
       }
       let result : Array[(Value, Value)] = []
+      let index = KeyIndex::new()
       for (key, item) in entries {
         let key = clone_inner(key, work, depth + 1)
         let item = clone_inner(item, work, depth + 1)
-        for (old, _) in result {
-          guard !equal_inner(key, old, work, depth + 1) else {
-            raise Invalid("duplicate map key")
-          }
+        guard index.insert(key, work, depth + 1) else {
+          raise Invalid("duplicate map key")
         }
         result.push((key, item))
       }

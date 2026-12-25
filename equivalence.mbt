@@ -63,18 +63,13 @@ fn equal_inner(
       if x.length() != y.length() {
         return false
       }
+      let index = KeyIndex::new()
+      for i in 0..<y.length() {
+        index.add_known(y[i].0, i, work, depth + 1)
+      }
       for (key, value) in x {
-        let mut found = false
-        for (other, target) in y {
-          if equal_inner(key, other, work, depth + 1) {
-            if !equal_inner(value, target, work, depth + 1) {
-              return false
-            }
-            found = true
-            break
-          }
-        }
-        if !found {
+        guard index.find(key, work, depth + 1) is Some(i) else { return false }
+        if !equal_inner(value, y[i].1, work, depth + 1) {
           return false
         }
       }
@@ -84,15 +79,12 @@ fn equal_inner(
       if x.length() != y.length() {
         return false
       }
+      let index = KeyIndex::new()
+      for i in 0..<y.length() {
+        index.add_known(y[i], i, work, depth + 1)
+      }
       for item in x {
-        let mut found = false
-        for other in y {
-          if equal_inner(item, other, work, depth + 1) {
-            found = true
-            break
-          }
-        }
-        if !found {
+        if index.find(item, work, depth + 1) is None {
           return false
         }
       }

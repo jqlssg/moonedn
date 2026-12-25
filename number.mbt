@@ -7,9 +7,7 @@ fn chars_slice(xs : Array[Char], start : Int32, end : Int32) -> String {
 /// Parses the EDN decimal grammar without routing large integers through Double.
 pub fn parse_number(text : String) -> Value raise EdnError {
   let xs = text.to_array()
-  guard xs.length() > 0 && xs.length() <= 65536 else {
-    raise Invalid("empty or oversized number")
-  }
+  guard xs.length() > 0 else { raise Invalid("empty number") }
   let mut end = xs.length()
   let suffix = if xs[end - 1] == 'N' || xs[end - 1] == 'M' {
     end -= 1

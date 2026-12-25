@@ -54,6 +54,7 @@ pub fn resolve_tag(
   handler : (Value) -> Value raise EdnError,
   limits~ : Limits = Limits::default(),
 ) -> Value raise EdnError {
+  check_text(name, Work::new(limits))
   guard valid_tag(name) else { raise Invalid("tag handler name") }
   transform(
     value,

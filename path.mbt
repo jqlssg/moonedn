@@ -9,6 +9,15 @@ pub(all) enum Segment {
 pub type Path = Array[Segment]
 
 ///|
+fn validate_path_keys(path : Path, work : Work) -> Unit raise EdnError {
+  for segment in path {
+    if segment is Key(key) {
+      ignore(clone_inner(key, work, 0))
+    }
+  }
+}
+
+///|
 fn child_at(
   value : Value,
   segment : Segment,
@@ -48,6 +57,7 @@ pub fn lookup(
   guard path.length() <= limits.depth else { raise Limit("path depth") }
   validate_value(value, limits~)
   let work = Work::new(limits)
+  validate_path_keys(path, work)
   let mut current = value
   for i in 0..<path.length() {
     match child_at(current, path[i], work, i) {

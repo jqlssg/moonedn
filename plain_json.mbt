@@ -103,7 +103,9 @@ fn plain_decode(
       }
       let integer = n.to_int64()
       if integer.to_double() == n {
-        Integer(integer.to_string())
+        let text = integer.to_string()
+        check_text(text, work)
+        Integer(text)
       } else {
         Float(n)
       }

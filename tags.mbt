@@ -70,9 +70,7 @@ fn utc_leap_adjustment(boundary : Int64) -> Int32 {
 /// retains offset metadata, including the unknown-local-offset marker -00:00.
 pub fn instant_key(text : String) -> (Int64, String) raise EdnError {
   let xs = text.to_array()
-  guard xs.length() >= 20 && xs.length() <= 65536 else {
-    raise Invalid("instant length")
-  }
+  guard xs.length() >= 20 else { raise Invalid("instant length") }
   guard xs[4] == '-' &&
     xs[7] == '-' &&
     (xs[10] == 'T' || xs[10] == 't') &&

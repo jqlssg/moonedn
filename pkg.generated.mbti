@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "jqlssg/moonedn"
 
 import {
@@ -99,9 +99,7 @@ pub(all) struct Limits {
 pub fn Limits::default() -> Self
 pub fn Limits::validate(Self) -> Unit raise EdnError
 
-pub struct Reader {
-  // private fields
-}
+type Reader
 pub fn Reader::budgets(Self) -> Limits
 pub fn Reader::location(Self, Int32) -> (Int32, Int32) raise EdnError
 pub fn Reader::new(String, limits? : Limits) -> Self raise EdnError
