@@ -30,3 +30,26 @@ test "exact built-in tag semantics" {
     assert_true(bad, msg=s)
   }
 }
+
+///|
+test "uuid_key normalizes hex case without accepting malformed text" {
+  let lower = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
+  assert_eq(uuid_key("F81D4FAE-7deC-11D0-A765-00A0C91E6BF6"), lower)
+  assert_eq(uuid_key(lower), lower)
+  for
+    text in [
+      lower + "0",
+      "f81d4fae-7dec-11d0-a765-00a0c91e6bf",
+      "f81d4fae:7dec-11d0-a765-00a0c91e6bf6",
+      "f81d4fae-7dec-11d0-a765-00a0c91e6bfg",
+    ] {
+    let rejected = try {
+      ignore(uuid_key(text))
+      false
+    } catch {
+      Invalid(_) => true
+      _ => false
+    }
+    assert_true(rejected, msg=text)
+  }
+}

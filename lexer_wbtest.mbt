@@ -61,3 +61,44 @@ test "token failures invalidate all subsequent reads, but EOF is stable" {
   assert_true(complete.next_token() is None)
   assert_true(complete.next_token() is None)
 }
+
+///|
+test "quoted token spans and limits include both quotes and count source scalars" {
+  for
+    (text, size, decoded) in [
+      ("\"🙂\"", 3, "🙂"),
+      ("\"🙂\\n\"", 5, "🙂\n"),
+      ("\"\\uD83D\\uDE42\"", 14, "🙂"),
+    ] {
+    let limits = { ..Limits::default(), token: size, }
+    let source = "  " + text + " 1"
+    let r = Reader::new(source, limits~)
+    guard r.next_token() is Some({ token: Quoted(value), start, end, }) else {
+      fail("expected string")
+    }
+    assert_eq(value, decoded)
+    assert_eq((start, end, r.offset()), (2, size + 2, size + 2))
+    assert_true(r.next_token() is Some({ token: Atom("1"), .. }))
+    let reader = Reader::new(source, limits~)
+    guard reader.read_next() is Some(Text(value)) else { fail("expected text") }
+    assert_eq(value, decoded)
+    assert_true(reader.read_next() is Some(Integer("1")))
+    let short = Reader::new(source, limits={ ..limits, token: size - 1, })
+    let rejected = try {
+      ignore(short.next_token())
+      false
+    } catch {
+      Limit(_) => true
+      _ => false
+    }
+    assert_true(rejected)
+    let blocked = try {
+      ignore(short.read_next())
+      false
+    } catch {
+      Invalid(_) => true
+      _ => false
+    }
+    assert_true(blocked)
+  }
+}

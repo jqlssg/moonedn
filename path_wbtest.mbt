@@ -25,3 +25,38 @@ test "typed paths and presence distinct from nil" {
   }
   assert_true(bad)
 }
+
+///|
+test "query results are independent even inside tagged payloads and at the root" {
+  let root = read("{:x #app/ref [[nil]]}")
+  let path : Path = [Key(Keyword("x")), TaggedValue, Index(0)]
+  guard lookup(root, path) is Some(Vector(items)) else {
+    fail("missing nested vector")
+  }
+  items[0] = Bool(true)
+  guard require_at(root, []) is Mapping(entries) else { fail("missing root") }
+  entries.clear()
+  assert_eq(write(root), "{:x #app/ref [[nil]]}")
+  assert_true(contains_path(root, path))
+  path.push(Index(0))
+  assert_true(contains_path(root, path))
+  assert_true(require_at(root, path) is Nil)
+  path[3] = Index(1)
+  assert_false(contains_path(root, path))
+  let missing = try {
+    ignore(require_at(root, path))
+    false
+  } catch {
+    PathError(_) => true
+    _ => false
+  }
+  assert_true(missing)
+  let mismatch = try {
+    ignore(contains_path(root, [TaggedValue]))
+    false
+  } catch {
+    PathError(_) => true
+    _ => false
+  }
+  assert_true(mismatch)
+}
