@@ -41,15 +41,17 @@ pub fn parse_number(text : String) -> Value raise EdnError {
     }
     guard pos > fraction_start else { raise Invalid("fraction needs digits") }
   }
+  let mantissa_end = pos
   let mut exponent = false
+  let mut exp_value = 0
   if pos < end && (xs[pos] == 'e' || xs[pos] == 'E') {
     exponent = true
     pos += 1
+    let exp_negative = pos < end && xs[pos] == '-'
     if pos < end && (xs[pos] == '+' || xs[pos] == '-') {
       pos += 1
     }
     let exp_start = pos
-    let mut exp_value = 0
     while pos < end && xs[pos].is_ascii_digit() {
       exp_value = exp_value * 10 + xs[pos].to_int() - 48
       guard exp_value <= 1000000 else {
@@ -58,9 +60,11 @@ pub fn parse_number(text : String) -> Value raise EdnError {
       pos += 1
     }
     guard pos > exp_start else { raise Invalid("exponent needs digits") }
+    if exp_negative {
+      exp_value = -exp_value
+    }
   }
   guard pos == end else { raise Invalid("unexpected number suffix") }
-  let body = chars_slice(xs, 0, end)
   if suffix == 'N' {
     guard !fractional && !exponent else { raise Invalid("N requires integer") }
     let digits = chars_slice(xs, start, integer_end)
@@ -73,19 +77,78 @@ pub fn parse_number(text : String) -> Value raise EdnError {
     )
   }
   if suffix == 'M' {
-    return Decimal(body)
+    return Decimal(chars_slice(xs, 0, end))
   }
   if fractional || exponent {
+    // Keep ordinary literals on the direct path. Large decimal shifts must
+    // cancel before conversion: a converter may cap a raw exponent while
+    // the decimal point is still hundreds of thousands of places away.
+    let body = if exp_value.abs() > 324 || mantissa_end - start > 324 {
+      normalized_float(
+        xs, start, integer_end, mantissa_end, exp_value, negative,
+      )
+    } else {
+      text
+    }
     let f = @string.parse_double(body) catch {
       _ => raise Invalid("invalid double")
     }
     guard !f.is_inf() && !f.is_nan() else { raise Invalid("nonfinite double") }
     return Float(f)
   }
-  let number = @string.parse_int64(body) catch {
+  let number = @string.parse_int64(text) catch {
     _ => raise Invalid("integer exceeds signed 64-bit; use N")
   }
   Integer(number.to_string())
+}
+
+///|
+// Move the decimal point immediately after the first nonzero digit. Keep
+// every significant digit for rounding, including ties at the subnormal edge.
+fn normalized_float(
+  xs : Array[Char],
+  start : Int32,
+  integer_end : Int32,
+  end : Int32,
+  exponent : Int32,
+  negative : Bool,
+) -> String raise EdnError {
+  let sign = if negative { "-" } else { "" }
+  let mut first = start
+  while first < end && (xs[first] == '0' || xs[first] == '.') {
+    first += 1
+  }
+  if first == end {
+    return sign + "0.0"
+  }
+  let shift = if first < integer_end {
+    integer_end - first - 1
+  } else {
+    integer_end - first
+  }
+  let adjusted = exponent.to_int64() + shift.to_int64()
+  // Magnitudes outside these decades are unambiguous. At 308 and -324
+  // the coefficient still determines overflow or rounding to signed zero.
+  if adjusted > 308L {
+    raise Invalid("nonfinite double")
+  }
+  if adjusted < -324L {
+    return sign + "0.0"
+  }
+  let out = StringBuilder()
+  out.write_string(sign)
+  out.write_char(xs[first])
+  if first + 1 < end {
+    out.write_char('.')
+    for i in (first + 1)..<end {
+      if xs[i] != '.' {
+        out.write_char(xs[i])
+      }
+    }
+  }
+  out.write_char('e')
+  out.write_string(adjusted.to_string())
+  out.to_string()
 }
 
 ///|
